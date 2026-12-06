@@ -78,10 +78,11 @@ class Dataset:
 
 
 class DatasetAssociation:
-    def __init__(self, name: str, dataset: Dataset, extension: str = "txt"):
+    def __init__(self, name: str, dataset: Dataset, extension: str = "txt", creating_job: "Job | None" = None):
         self.name = name
         self.dataset = dataset
         self.extension = extension
+        self.creating_job = creating_job
 
 
 class JobToInputDatasetAssociation:
@@ -93,12 +94,13 @@ class JobToInputDatasetAssociation:
 class Job:
     _next_id: ClassVar[int] = 1
 
-    def __init__(self, id: int | None = None) -> None:
+    def __init__(self, id: int | None = None, destination_id: str | None = None) -> None:
         # Resource pool admission keys a user's ledger by job id, so every job needs one.
         if id is None:
             id = Job._next_id
             Job._next_id += 1
         self.id = id
+        self.destination_id = destination_id
         self.input_datasets: list[JobToInputDatasetAssociation] = []
         self.input_library_datasets: list[JobToInputDatasetAssociation] = []
         self.param_values: dict[str, Any] = dict()

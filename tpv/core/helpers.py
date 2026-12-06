@@ -5,25 +5,33 @@ except ImportError:
     # If Galaxy is < 23.1 you need to have `packaging` in <= 21.3
     from packaging.version import parse as parse_version
 
+import hashlib
 import logging
 import operator
 import random
 import re
-from collections.abc import Callable, Mapping
+import threading
+from collections.abc import Callable, Iterable, Mapping
 from functools import reduce
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 T = TypeVar("T")
 WeightedT = TypeVar("WeightedT", bound=Mapping[str, Any])
 
+from cachetools import LRUCache
 from galaxy import model
 from galaxy.app import UniverseApplication
 from galaxy.model import Dataset, HistoryDatasetAssociation, Job, JobToInputDatasetAssociation
 from galaxy.model import User as GalaxyUser
 from galaxy.tools import Tool as GalaxyTool
+from sqlalchemy import select
 
 from tpv.core.entities import Destination, Entity
 from tpv.core.resource_requirements import TPVResourceFieldName, extract_resource_requirements_from_tool
+
+if TYPE_CHECKING:
+    # tpv.core.mapper imports tpv.core.loader, which imports this module.
+    from tpv.core.mapper import EntityToDestinationMapper
 
 log = logging.getLogger(__name__)
 
@@ -152,6 +160,127 @@ def weighted_random_sampling(destinations: list[Destination]) -> list[Destinatio
         return []
     weights = [(d.params or {}).get("weight", 1) for d in destinations]
     return _weighted_draw(destinations, weights, k=len(destinations))
+
+
+# The id of the outermost workflow invocation, by the uuid of an invocation it runs. It never changes.
+_OUTERMOST_INVOCATION_IDS: LRUCache[str, int] = LRUCache(maxsize=10000)
+_OUTERMOST_INVOCATION_IDS_LOCK = threading.Lock()
+# Deeper nesting than this is taken to be a cycle in the database.
+_MAX_SUBWORKFLOW_DEPTH = 100
+
+
+def _outermost_workflow_invocation_key(app: UniverseApplication, job: Job, workflow_invocation_uuid: str) -> str:
+    """Name the workflow invocation the user started, for a job of it or of one of its subworkflows.
+
+    ``workflow_invocation_uuid`` is the invocation the job's step belongs to, which for a step
+    of a subworkflow is the subworkflow's invocation. It is what names the invocation if the
+    database cannot say more: in a dry run, or for a job that is not linked to a step.
+    """
+    if not hasattr(app, "model"):
+        return workflow_invocation_uuid
+    with _OUTERMOST_INVOCATION_IDS_LOCK:
+        invocation_id = _OUTERMOST_INVOCATION_IDS.get(workflow_invocation_uuid)
+    if invocation_id is None:
+        session = app.model.context
+        step = model.WorkflowInvocationStep
+        invocation_id = session.scalar(select(step.workflow_invocation_id).where(step.job_id == job.id).limit(1))
+        if invocation_id is None:
+            # A step that is mapped over a collection is linked to its jobs as a group.
+            group = model.ImplicitCollectionJobsJobAssociation
+            invocation_id = session.scalar(
+                select(step.workflow_invocation_id)
+                .join(group, group.implicit_collection_jobs_id == step.implicit_collection_jobs_id)
+                .where(group.job_id == job.id)
+                .limit(1)
+            )
+        if invocation_id is None:
+            return workflow_invocation_uuid
+        parent = model.WorkflowInvocationToSubworkflowInvocationAssociation
+        for _ in range(_MAX_SUBWORKFLOW_DEPTH):
+            parent_id = session.scalar(
+                select(parent.workflow_invocation_id).where(parent.subworkflow_invocation_id == invocation_id).limit(1)
+            )
+            if parent_id is None:
+                break
+            invocation_id = parent_id
+        with _OUTERMOST_INVOCATION_IDS_LOCK:
+            _OUTERMOST_INVOCATION_IDS[workflow_invocation_uuid] = invocation_id
+    return f"workflow_invocation:{invocation_id}"
+
+
+def _destination_site(destination: Destination, site_tags: Iterable[str]) -> str | None:
+    """The first of ``site_tags`` that ``destination`` carries, as a ``tags`` or a scheduling tag."""
+    dest_tags = destination.tpv_dest_tags
+    tags = {
+        *(destination.handler_tags or []),
+        *(dest_tags.require or []),
+        *(dest_tags.prefer or []),
+        *(dest_tags.accept or []),
+    }
+    return next((tag for tag in site_tags if tag in tags), None)
+
+
+def rank_by_data_affinity(
+    app: UniverseApplication,
+    destinations: list[Destination],
+    entity: Entity,
+    job: Job,
+    mapper: "EntityToDestinationMapper",
+    site_tags: Iterable[str],
+    workflow_invocation_uuid: str | None = None,
+    max_inputs: int = 100,
+) -> list[Destination]:
+    """Rank destinations so that a job runs where its inputs were produced.
+
+    For sites that keep the data their jobs produce, such as a Pulsar server with a dataset
+    cache, where a job that reads that data needs no transfer. A site is the set of
+    destinations that carry one of ``site_tags``.
+
+    Destinations are sorted by, in this order:
+
+    1. how well their scheduling tags match the job, as the default rank function does,
+    2. the size of the job's inputs that were produced by a job at their site,
+    3. for a job of a workflow invocation, a hash of the invocation and the site, so that
+       the jobs of one invocation prefer the same site before any of them has produced data.
+       The jobs of its subworkflows count as jobs of the invocation the user started.
+
+    Destinations that are equal in all three keep the order they were passed in, so the
+    result of another rank function can be passed in to decide the rest.
+
+    Only the ``max_inputs`` largest inputs are looked at. An input counts for no site if the
+    job that produced it ran at a destination that is not in the configuration under that
+    name any more, or whose name is a template.
+    """
+    site_tags = list(site_tags)
+    site_by_destination_name: dict[str, str] = {}
+    for destination in mapper.get_destinations():
+        site = _destination_site(destination, site_tags)
+        if site is not None:
+            site_by_destination_name[destination.id] = site
+            site_by_destination_name[destination.dest_name or destination.id] = site
+
+    input_bytes_by_site: dict[str, float] = {}
+    inputs = [(get_dataset_size(hda.dataset), hda) for hda in get_input_datasets(job) if hda.dataset]
+    inputs.sort(key=lambda sized: sized[0], reverse=True)
+    for size, hda in inputs[:max_inputs]:
+        creating_job = hda.creating_job
+        site = site_by_destination_name.get(creating_job.destination_id or "") if creating_job else None
+        if site is not None:
+            input_bytes_by_site[site] = input_bytes_by_site.get(site, 0.0) + size
+
+    invocation = None
+    if workflow_invocation_uuid:
+        invocation = _outermost_workflow_invocation_key(app, job, workflow_invocation_uuid)
+
+    def sort_key(destination: Destination) -> tuple[int, float, str]:
+        site = _destination_site(destination, site_tags)
+        invocation_hash = ""
+        if invocation:
+            # A destination that is at no site is ordered for the invocation on its own.
+            invocation_hash = hashlib.sha256(f"{invocation}:{site or destination.id}".encode()).hexdigest()
+        return (-destination.score(entity), -input_bytes_by_site.get(site or "", 0.0), invocation_hash)
+
+    return sorted(destinations, key=sort_key)
 
 
 def weighted_choice(items: list[WeightedT]) -> WeightedT:

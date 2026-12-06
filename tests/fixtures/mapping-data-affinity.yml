@@ -1,0 +1,55 @@
+global:
+  default_inherits: default
+
+tools:
+  default:
+    cores: 2
+    mem: 8
+    rank: |
+      helpers.rank_by_data_affinity(
+          app,
+          candidate_destinations,
+          entity,
+          job,
+          mapper,
+          site_tags=["site_a", "site_b"],
+          workflow_invocation_uuid=workflow_invocation_uuid,
+      )
+  prefers_fast_storage:
+    scheduling:
+      prefer:
+        - fast_storage
+
+destinations:
+  # Two destinations of one site. A site is named by a tag Galaxy sees or by a scheduling tag.
+  site_a_small:
+    runner: k8s
+    max_accepted_cores: 4
+    tags:
+      - site_a
+  site_a_large:
+    runner: k8s
+    min_accepted_cores: 8
+    max_accepted_cores: 64
+    scheduling:
+      accept:
+        - site_a
+  site_b:
+    runner: k8s
+    max_accepted_cores: 4
+    destination_name_override: site_b_k8s
+    tags:
+      - site_b
+  # Scores lower than the others for a job that does not ask for fast storage, and higher for one that does.
+  site_b_fast:
+    runner: k8s
+    max_accepted_cores: 4
+    tags:
+      - site_b
+    scheduling:
+      accept:
+        - fast_storage
+  # At no site.
+  elsewhere:
+    runner: k8s
+    max_accepted_cores: 4
