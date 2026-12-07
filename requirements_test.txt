@@ -1,4 +1,5 @@
 wheel
 parameterized
-galaxy
+# Galaxy 26.1.0 re-evaluates dynamic destinations on resubmission, which the resubmit integration tests rely on
+galaxy>=26.1
 .[test]

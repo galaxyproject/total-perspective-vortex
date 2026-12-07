@@ -1,0 +1,4 @@
+# uv overrides for the tox test environments, passed through UV_OVERRIDE in tox.ini.
+# Every galaxy 26.1.x release pins mercurial==7.2.2, which has been deleted from PyPI. Allow the range galaxy-app
+# itself declares instead. Remove this once a galaxy release pins a mercurial that is available.
+mercurial>=7.2
