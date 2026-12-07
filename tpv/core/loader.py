@@ -16,6 +16,9 @@ log = logging.getLogger(__name__)
 
 EntityType = TypeVar("EntityType", bound=Entity)
 
+# The entity maps in a TPVConfig
+ENTITY_FIELDS = ("tools", "users", "roles", "destinations", "pools")
+
 
 class InvalidParentException(Exception):
     pass
@@ -29,8 +32,14 @@ class TPVConfigLoader(TPVCodeEvaluator):
         )
         tpv_config["evaluator"] = self
         self.config = TPVConfig.model_validate(tpv_config)
+        # Every definition of each entity, one per config file that defines it, earliest first and before
+        # inheritance is applied. Inheritance is always resolved from these, never from entities that are
+        # already resolved, because inheriting again from a resolved entity can reorder its rules.
+        self.definitions: dict[str, dict[str, list[Entity]]] = {
+            field: {key: [entity] for key, entity in getattr(self.config, field).items()} for field in ENTITY_FIELDS
+        }
         if parent:
-            self.merge_config(parent.config)
+            self.merge_config(parent)
         self.process_entities(self.config)
 
     def compile_code_block(
@@ -80,39 +89,45 @@ class TPVConfigLoader(TPVCodeEvaluator):
             return None
 
     @staticmethod
-    def process_inheritance(
-        entity_list: dict[str, EntityType],
-        entity: EntityType,
-        visited: set[str] | None = None,
-    ) -> EntityType:
-        if visited is None:
-            visited = set()
+    def resolve_inheritance(definitions: dict[str, list[EntityType]]) -> dict[str, EntityType]:
+        """
+        Resolve each entity once from all of its definitions. Each definition is combined with the entity it
+        `inherits`, and a later config file's definition overrides an earlier one's, so an entity's own values
+        come first, then those of its parents, then those from earlier config files.
+        """
+        resolved: dict[str, EntityType] = {}
 
-        if entity.inherits:
-            if entity.inherits in visited:
-                raise InvalidParentException(f"Cycle detected in inheritance chain for entity: {entity.id}")
-            parent_entity = entity_list.get(entity.inherits)
-            if not parent_entity:
+        def with_parent(definition: EntityType, visited: set[str]) -> EntityType:
+            # do not process default inheritance here, only at runtime, as multiple can cause default inheritance
+            # to override later matches.
+            if not definition.inherits:
+                return definition
+            if definition.inherits in visited:
+                raise InvalidParentException(f"Cycle detected in inheritance chain for entity: {definition.id}")
+            if definition.inherits not in definitions:
                 raise InvalidParentException(
-                    f"The specified parent: {entity.inherits} for entity: {entity.id} does not exist"
+                    f"The specified parent: {definition.inherits} for entity: {definition.id} does not exist"
                 )
-            visited.add(entity.inherits)
-            return entity.inherit(TPVConfigLoader.process_inheritance(entity_list, parent_entity, visited))
-        # do not process default inheritance here, only at runtime, as multiple can cause default inheritance
-        # to override later matches.
-        return entity
+            return definition.inherit(resolve(definition.inherits, visited | {definition.inherits}))
 
-    @staticmethod
-    def recompute_inheritance(entities: dict[str, EntityType]) -> None:
-        for key, entity in entities.items():
-            entities[key] = TPVConfigLoader.process_inheritance(entities, entity)
+        def resolve(key: str, visited: set[str]) -> EntityType:
+            if key not in resolved:
+                earliest, *later = definitions[key]
+                entity = with_parent(earliest, visited)
+                for definition in later:
+                    entity = with_parent(definition, visited).inherit(entity)
+                resolved[key] = entity
+            return resolved[key]
+
+        return {key: resolve(key, set()) for key in definitions}
 
     def process_entities(self, tpv_config: TPVConfig) -> None:
-        self.recompute_inheritance(tpv_config.tools)
-        self.recompute_inheritance(tpv_config.users)
-        self.recompute_inheritance(tpv_config.roles)
-        self.recompute_inheritance(tpv_config.destinations)
-        self.recompute_inheritance(tpv_config.pools)
+        for field in ENTITY_FIELDS:
+            definitions = self.definitions[field]
+            # An entity added to the config after it was loaded has no recorded definitions yet
+            for key, entity in getattr(tpv_config, field).items():
+                definitions.setdefault(key, [entity])
+            setattr(tpv_config, field, self.resolve_inheritance(definitions))
 
     def inherit_globals(self, parent_globals: GlobalConfig) -> None:
         if parent_globals:
@@ -126,46 +141,14 @@ class TPVConfigLoader(TPVCodeEvaluator):
                 self.config.global_config.resource_pool_store or parent_globals.resource_pool_store
             )
 
-    def inherit_parent_entities(
-        self,
-        entities_parent: dict[str, EntityType],
-        entities_new: dict[str, EntityType],
-    ) -> dict[str, EntityType]:
-        """
-        Merge two entity maps with a clear precedence:
-        1) Later configs override earlier ones.
-        2) If an overriding entity declares `inherits`, resolve its declared chain
-           and then inherit from the earlier definition so shared/remote defaults
-           sit at lowest precedence.
-        """
-
-        merged: dict[str, EntityType] = dict(entities_parent)
-
-        for entity in entities_new.values():
-            prior_definition = merged.get(entity.id)
-
-            if prior_definition:
-                # resolve this entity's inheritance chain
-                resolved_entity = TPVConfigLoader.process_inheritance({**merged, **entities_new}, entity)
-                # drop any existing entry so this later definition is reinserted last,
-                # preserving “last config wins” when dict order matters.
-                merged.pop(entity.id, None)
-                # now inherit the parent's definition. Since the prior_definition comes from the earlier loader
-                # (entities_parent), which has already had process_inheritance run during its own load, its
-                # inheritance chain has already been fully resolved.
-                merged[entity.id] = resolved_entity.inherit(prior_definition)
-            else:
-                merged[entity.id] = entity
-
-        return merged
-
-    def merge_config(self, parent_config: TPVConfig) -> None:
-        self.inherit_globals(parent_config.global_config)
-        self.config.tools = self.inherit_parent_entities(parent_config.tools, self.config.tools)
-        self.config.users = self.inherit_parent_entities(parent_config.users, self.config.users)
-        self.config.roles = self.inherit_parent_entities(parent_config.roles, self.config.roles)
-        self.config.destinations = self.inherit_parent_entities(parent_config.destinations, self.config.destinations)
-        self.config.pools = self.inherit_parent_entities(parent_config.pools, self.config.pools)
+    def merge_config(self, parent: TPVConfigLoader) -> None:
+        self.inherit_globals(parent.config.global_config)
+        for field in ENTITY_FIELDS:
+            merged = dict(parent.definitions[field])
+            for key, definitions in self.definitions[field].items():
+                # An entity this config redefines moves last, preserving "last config wins" when dict order matters
+                merged[key] = merged.pop(key, []) + definitions
+            self.definitions[field] = merged
 
     @staticmethod
     def from_url_or_path(url_or_path: str, parent: TPVConfigLoader | None = None) -> TPVConfigLoader:

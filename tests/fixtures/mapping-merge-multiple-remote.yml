@@ -147,6 +147,31 @@ tools:
       REMOTE_PRIOR_LEAF: "leaf"
   remote_prior_child:
     inherits: remote_prior_leaf
+  remote_tool_inherit_rules_test:
+    cores: 2
+    mem: 6
+    params:
+      native_spec: "--mem {mem} --cores {cores}"
+    scheduling:
+      require:
+        - pulsar
+    rules:
+      - id: remote_size_rule
+        if: input_size < 10
+        cores: 3
+        mem: 4
+  remote_overridable_parent:
+    cores: 2
+    mem: 10
+    env:
+      PARENT_MARKER: "remote"
+    params:
+      native_spec: "--mem {mem} --cores {cores}"
+    scheduling:
+      require:
+        - pulsar
+  remote_child_of_overridden_parent:
+    inherits: remote_overridable_parent
   toolshed.g2.bx.psu.edu/repos/iuc/disco/.*:
     cores: 8
     mem: 24

@@ -62,6 +62,10 @@ TPV allows rules to be loaded from remote or local sources.
 The config files listed first are overridden by config files listed later. The normal rules of inheritance apply.
 This allows a central database of common rules to be maintained, with individual, site-specific overrides.
 
+When a later file redefines an entity, the later definition, including anything it ``inherits``, takes precedence
+over the earlier one, and its rules are evaluated after the earlier file's rules. When a later file redefines a parent
+entity, the change also applies to entities in earlier files that inherit from it.
+
 
 Standalone Installation
 -----------------------

@@ -1,0 +1,5 @@
+# Loaded after mapping-merge-multiple-local.yml. Nothing here relates to the other two files, so loading it
+# must not change how their entities were merged.
+tools:
+  unrelated_tool:
+    cores: 1
