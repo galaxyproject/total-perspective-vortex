@@ -8,7 +8,7 @@ from types import CodeType
 from typing import Any, TypeVar, cast
 
 from . import helpers, util
-from .entities import Entity, GlobalConfig, TPVConfig
+from .entities import Entity, EntityWithRules, GlobalConfig, TPVConfig
 from .evaluator import TPVCodeEvaluator
 
 log = logging.getLogger(__name__)
@@ -21,6 +21,10 @@ ENTITY_FIELDS = ("tools", "users", "roles", "destinations", "pools")
 
 
 class InvalidParentException(Exception):
+    pass
+
+
+class MissingRuleConditionException(Exception):
     pass
 
 
@@ -41,6 +45,7 @@ class TPVConfigLoader(TPVCodeEvaluator):
         if parent:
             self.merge_config(parent)
         self.process_entities(self.config)
+        self.check_rule_conditions()
 
     def compile_code_block(
         self, code: str, as_f_string: bool = False, exec_only: bool = False
@@ -128,6 +133,25 @@ class TPVConfigLoader(TPVCodeEvaluator):
             for key, entity in getattr(tpv_config, field).items():
                 definitions.setdefault(key, [entity])
             setattr(tpv_config, field, self.resolve_inheritance(definitions))
+
+    def check_rule_conditions(self) -> None:
+        """
+        A rule can leave out `if` to keep the condition of the inherited rule with the same id. Explicit inheritance
+        is already resolved here, but the default entity is only inherited at runtime, so look up its rules directly.
+        """
+        default_id = self.config.global_config.default_inherits
+        for field in ENTITY_FIELDS:
+            entities: dict[str, EntityWithRules] = getattr(self.config, field)
+            default = entities.get(default_id) if default_id else None
+            default_rules = default.rules if default else {}
+            for entity in entities.values():
+                for rule in entity.rules.values():
+                    inherited = default_rules.get(rule.id)
+                    if rule.if_condition is None and (inherited is None or inherited.if_condition is None):
+                        raise MissingRuleConditionException(
+                            f"Rule '{rule.id}' of {field[:-1]} '{entity.id}' has no 'if' condition, and inherits no"
+                            " rule with the same id that has one"
+                        )
 
     def inherit_globals(self, parent_globals: GlobalConfig) -> None:
         if parent_globals:

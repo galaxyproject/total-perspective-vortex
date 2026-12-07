@@ -292,6 +292,25 @@ Rules can be overridden by giving them an id. For example, the default for all t
 by using the `my_overridable_rule` rule. We override that for the bwa tool by specifically referring to the inherited
 rule by id. If no id is specified, an id is auto-generated and no longer overridable.
 
+An overriding rule can leave out ``if`` to keep the condition of the rule it overrides:
+
+.. code-block:: yaml
+   :linenos:
+
+   tools:
+     default:
+       rules:
+         - id: large_input
+           if: input_size >= 10
+           cores: 4
+     bwa:
+       rules:
+         - id: large_input
+           mem: 32
+
+Here, bwa jobs with inputs of 10GiB or more get 4 cores and 32GiB of memory. A rule that has no ``if`` and does not
+override an inherited rule with one is an error, reported when TPV loads the configuration and by ``tpv lint``.
+
 Note the use of the `{input_size}` variable in the fail message. The general rule is that all non-string expressions
 are evaluated as python code blocks, while string variables are evaluated as python f-strings.
 
