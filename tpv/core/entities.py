@@ -16,12 +16,12 @@ from typing import (
 )
 
 from galaxy import util as galaxy_util
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 # xref: https://github.com/python/mypy/issues/12664
 from ruamel.yaml.comments import CommentedMap
-from typing_extensions import Self
+from typing_extensions import Self, TypedDict
 
 from .evaluator import TPVCodeEvaluator
 from .explain import ExplainCollector, ExplainPhase
@@ -232,6 +232,30 @@ class SchedulingTags(BaseModel):
         )
 
 
+def number_to_str(value: Any) -> Any:
+    return str(value) if isinstance(value, (int, float)) else value
+
+
+class EnvEntry(TypedDict, total=False):
+    """
+    An entry in an entity's env, with the keys Galaxy's job configuration accepts. Galaxy sources ``file`` if given,
+    otherwise runs ``execute`` if given, otherwise sets ``name`` to ``value``, quoting the value unless ``raw`` is true.
+    """
+
+    # Unknown keys are kept so that the linter can report them, but they are not passed to Galaxy.
+    __pydantic_config__ = ConfigDict(extra="allow")  # type: ignore[misc]
+
+    name: str
+    # Numbers are accepted, as in the dictionary form of env
+    value: Annotated[str, BeforeValidator(number_to_str)]
+    raw: bool
+    file: str
+    execute: str
+
+
+ENV_ENTRY_KEYS = frozenset(EnvEntry.__annotations__)
+
+
 class Entity(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True, extra="allow")
 
@@ -256,7 +280,7 @@ class Entity(BaseModel):
     max_concurrent_cores: int | float | None = None
     max_concurrent_mem: int | float | None = None
     max_concurrent_gpus: int | float | None = None
-    env: Annotated[list[dict[str, str]] | None, TPVFieldMetadata(complex_property=True)] = None
+    env: Annotated[list[EnvEntry] | None, TPVFieldMetadata(complex_property=True)] = None
     params: Annotated[dict[str, Any] | None, TPVFieldMetadata(complex_property=True)] = None
     resubmit: Annotated[dict[str, dict[str, str | int | float | None]], TPVFieldMetadata(complex_property=True)] = (
         Field(default_factory=lambda: dict())
@@ -302,10 +326,10 @@ class Entity(BaseModel):
 
     @staticmethod
     def convert_env(
-        env: list[dict[str, str]] | None,
-    ) -> list[dict[str, str]] | None:
+        env: dict[str, Any] | list[EnvEntry] | None,
+    ) -> list[EnvEntry] | None:
         if isinstance(env, dict):
-            env = [dict(name=k, value=str(v)) for (k, v) in env.items()]
+            env = [EnvEntry(name=k, value=str(v)) for (k, v) in env.items()]
         return env
 
     @model_validator(mode="before")
@@ -317,7 +341,7 @@ class Entity(BaseModel):
         return values
 
     @staticmethod
-    def merge_env_list(original: list[dict[str, str]], replace: list[dict[str, str]]) -> list[dict[str, str]]:
+    def merge_env_list(original: list[EnvEntry], replace: list[EnvEntry]) -> list[EnvEntry]:
         for i, original_elem in enumerate(original):
             for j, replace_elem in enumerate(replace):
                 if (

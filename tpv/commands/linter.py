@@ -5,7 +5,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from tpv.commands import mypychecker
-from tpv.core.entities import Entity
+from tpv.core.entities import ENV_ENTRY_KEYS, Entity
 from tpv.core.loader import TPVConfigLoader
 
 log = logging.getLogger(__name__)
@@ -63,6 +63,12 @@ class TPVConfigLinter(object):
     def lint_extra_fields(self, loader: TPVConfigLoader) -> None:
         self.check_for_extra_fields_recurse(loader.config, "")
 
+    def warn_unexpected_field(self, field_path: str) -> None:
+        self.add_warning(
+            "T104",
+            f"Unexpected field '{field_path}' - make sure the field is nested correctly or manually silence warning",
+        )
+
     def check_for_extra_fields_recurse(
         self,
         obj: Any,
@@ -73,11 +79,14 @@ class TPVConfigLinter(object):
             extras = getattr(obj, "__pydantic_extra__", None)
             if extras:
                 for key in extras:
-                    self.add_warning(
-                        "T104",
-                        f"Unexpected field '{path}.{key}' - make sure the field is nested"
-                        " correctly or manually silence warning",
-                    )
+                    self.warn_unexpected_field(f"{path}.{key}")
+
+            # env entries are plain dicts, so their extra fields are found by key
+            if isinstance(obj, Entity):
+                for idx, entry in enumerate(obj.env or []):
+                    for key in entry:
+                        if key not in ENV_ENTRY_KEYS:
+                            self.warn_unexpected_field(f"{path}.env.{idx}.{key}")
 
             # Recurse into fields
             for field_name, _ in type(obj).model_fields.items():

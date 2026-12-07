@@ -1,0 +1,14 @@
+tools:
+  some_tool:
+    cores: 1
+    mem: 4
+    env:
+      - name: KNOWN_ENV
+        value: kept
+        not_a_galaxy_key: dropped
+
+destinations:
+  local:
+    runner: local
+    max_accepted_cores: 4
+    max_accepted_mem: 16

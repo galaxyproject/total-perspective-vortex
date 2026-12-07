@@ -1,0 +1,31 @@
+global:
+  default_inherits: default
+
+tools:
+  default:
+    abstract: true
+    cores: 2
+    mem: 4
+  env_fields_tool:
+    env:
+      - name: RAW_ENV
+        value: $(nproc --ignore={cores})
+        raw: true
+      - name: QUOTED_ENV
+        value: a b
+        raw: "false"
+      - name: INT_ENV
+        value: 10
+      - name: FLOAT_ENV
+        value: 0.5
+      - file: /galaxy/tools/env.sh
+      - execute: module load java
+      - name: UNKNOWN_KEY_ENV
+        value: kept
+        not_a_galaxy_key: dropped
+
+destinations:
+  local:
+    runner: local
+    max_accepted_cores: 4
+    max_accepted_mem: 16

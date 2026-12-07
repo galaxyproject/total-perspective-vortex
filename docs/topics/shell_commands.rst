@@ -91,7 +91,7 @@ will reveal the code that was type checked, and you can find the line numbers pi
   from galaxy.tools import Tool as GalaxyTool
 
   from tpv.core import helpers
-  from tpv.core.entities import Destination, Entity, SchedulingTags
+  from tpv.core.entities import Destination, Entity, EnvEntry, SchedulingTags
   from tpv.core.mapper import EntityToDestinationMapper
 
   log = logging.getLogger(__name__)
@@ -123,7 +123,7 @@ will reveal the code that was type checked, and you can find the line numbers pi
   min_accepted_cores: int | float | None
   min_accepted_mem: int | float | None
   min_accepted_gpus: int | None
-  env: list[dict[str, str]] | None
+  env: list[EnvEntry] | None
   params: dict[str, Any] | None
   resubmit: dict[str, dict[str, str | int | float | None]] | None
   rank: str | None

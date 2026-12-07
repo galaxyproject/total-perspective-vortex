@@ -299,6 +299,35 @@ class TPVShellTestCase(unittest.TestCase):
             f"T104 warnings should be suppressed by --ignore but output was: {output}",
         )
 
+    def test_lint_env_entries_with_galaxy_fields(self):
+        tpv_config = os.path.join(os.path.dirname(__file__), "fixtures/linter/linter-env-galaxy-fields.yml")
+        output = self.call_shell_command("tpv", "-vv", "lint", tpv_config)
+        self.assertTrue(
+            "lint successful" in output and "T104" not in output,
+            f"Expected env entries using raw, file, execute and numeric values to lint cleanly but output was: {output}",
+        )
+
+    def test_lint_warn_unknown_env_keys(self):
+        tpv_config = os.path.join(os.path.dirname(__file__), "fixtures/linter/linter-warn-unknown-env-keys.yml")
+        output = self.call_shell_command("tpv", "-vv", "lint", tpv_config)
+        self.assertTrue(
+            "T104: Unexpected field '.tools.some_tool.env.0.not_a_galaxy_key'" in output,
+            f"Expected T104 warning for the unknown env key but output was: {output}",
+        )
+        output = self.call_shell_command("tpv", "-vv", "lint", "--ignore=T104", tpv_config)
+        self.assertFalse(
+            "T104: Unexpected field '.tools.some_tool.env.0.not_a_galaxy_key'" in output,
+            f"T104 warnings should be suppressed by --ignore but output was: {output}",
+        )
+
+    def test_lint_types_env_entries(self):
+        tpv_config = os.path.join(os.path.dirname(__file__), "fixtures/linter/linter-types-env-entries.yml")
+        output = self.call_shell_command("tpv", "-vv", "lint", tpv_config)
+        self.assertFalse(
+            "Incompatible types in assignment" in output,
+            f"Expected an env entry's raw to type check as a bool but output was: {output}",
+        )
+
     def test_warn_if_default_inherits_not_marked_abstract(self):
         tpv_config = os.path.join(
             os.path.dirname(__file__),

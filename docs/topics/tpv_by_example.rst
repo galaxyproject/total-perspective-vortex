@@ -546,6 +546,11 @@ In this example, all jobs will execute the command ``echo "Don't Panic!"``. All 
 ``$MY_ADDITIONAL_FLAG`` set and will source the file ``/galaxy/tools/hisat2.env``, but version ``2.1.0+galaxy7`` will
 have the value ``zaphod`` set for ``$MY_ADDITIONAL_FLAG`` instead of the hisat2 default of ``arthur``.
 
+Each entry in the list form takes the same keys as in Galaxy's job_conf.yml: ``name`` and ``value``, ``file``, or
+``execute``. Galaxy quotes a ``value``, unless the entry also sets ``raw: true``, which lets the value use shell syntax
+such as ``$(...)``. A numeric ``value`` is converted to a string. Any other key is not passed to Galaxy, and
+``tpv lint`` warns about it (T104).
+
 Job Resubmission
 ----------------
 TPV has explict support for job resubmissions, so that advanced control over job resubmission is possible.
