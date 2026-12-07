@@ -208,6 +208,11 @@ For example:
     tags: null
     url: null
 
+The tool that rules see is a Galaxy tool built from a minimal tool definition with the given id, so rules can use any
+attribute of Galaxy's ``Tool`` class. For a Tool Shed id, its last two parts are the tool's own id and its version.
+Attributes that come from a tool's XML or from how it was installed have the values Galaxy gives such a tool: for
+example, it has no inputs, its ``tool_type`` is ``default``, and it is not installed from a Tool Shed.
+
 **Explain mode**
 
 The ``--explain`` flag provides a detailed decision trace showing how TPV arrived at its scheduling result. This is
