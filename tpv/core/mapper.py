@@ -94,6 +94,10 @@ class EntityToDestinationMapper(object):
             log.error(f"Failed to compile regex: {key}")
             raise
 
+    def get_destinations(self) -> list[Destination]:
+        """Every configured destination, with what it inherits from the default destination."""
+        return self.__apply_default_destination_inheritance(self.destinations, {})
+
     def get_destination_tags(self) -> dict[str, set[str]]:
         """Map each tag to the names of the destinations carrying it, so that Galaxy's tag-based concurrency limits
         can count jobs in TPV destinations.
@@ -101,7 +105,7 @@ class EntityToDestinationMapper(object):
         Templated destination names and tags are only known once a job is mapped, so they are skipped.
         """
         destination_tags: dict[str, set[str]] = {}
-        for destination in self.__apply_default_destination_inheritance(self.destinations, {}):
+        for destination in self.get_destinations():
             if destination.abstract or not destination.handler_tags:
                 continue
             dest_name = destination.dest_name or destination.id

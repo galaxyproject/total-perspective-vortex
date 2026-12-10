@@ -88,3 +88,9 @@ profile = "black"
 
 [tool.mypy]
 strict = true
+
+[tool.uv]
+# Galaxy 26.1.2 pins mercurial==7.2.2, a release that was removed from PyPI. Without this, the
+# test environment resolves to an older Galaxy instead. Galaxy pins a Mercurial that exists
+# again from its next 26.1 release on; drop this override then.
+override-dependencies = ["mercurial>=7.2.5"]

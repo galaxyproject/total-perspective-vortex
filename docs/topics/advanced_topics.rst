@@ -351,6 +351,58 @@ rank clause. The rank clause can contain an arbitrary code block, which can do t
 for example by determining destination load by querying the job manager, influx statistics etc.
 The final statement in the rank clause must be the list of sorted destinations.
 
+Ranking by where the data is
+----------------------------
+Some sites keep the data their jobs produce, for example a Pulsar server with a dataset cache. A job
+that reads that data at the same site needs no transfer. ``helpers.rank_by_data_affinity`` is a rank
+function that nudges jobs towards the site that already has their inputs:
+
+.. code-block:: yaml
+
+   tools:
+     default:
+       rank: |
+         helpers.rank_by_data_affinity(
+             app,
+             candidate_destinations,
+             entity,
+             job,
+             mapper,
+             site_tags=["jetstream2", "tacc"],
+             workflow_invocation_uuid=workflow_invocation_uuid,
+         )
+
+   destinations:
+     jetstream2_small:
+       runner: pulsar_jetstream2
+       tags: [jetstream2]
+     jetstream2_large:
+       runner: pulsar_jetstream2
+       tags: [jetstream2]
+     tacc:
+       runner: pulsar_tacc
+       tags: [tacc]
+
+A site is the set of destinations that carry one of ``site_tags``. The tag can be one of the
+destination's ``tags`` or a scheduling tag it requires, prefers or accepts. Prefer ``tags``: a
+scheduling tag that the job does not ask for lowers the destination's score.
+
+Destinations are sorted by, in this order:
+
+1. how well their scheduling tags match the job, as the default rank function does,
+2. the size of the job's inputs that were produced by a job at their site,
+3. for a job of a workflow invocation, a hash of the invocation and the site, so the jobs of one
+   invocation prefer the same site before any of them has produced data. The jobs of its
+   subworkflows count as jobs of the invocation the user started.
+
+Destinations that are equal in all three keep the order they were passed in. To spread jobs that have
+no preference, pass in the result of another rank function, for example
+``helpers.weighted_random_sampling(candidate_destinations)``.
+
+This is a preference, not a guarantee: a destination that cannot take the job is never a candidate, and
+the site may have removed the data in the meantime. An input counts for no site if the destination its
+job ran at is not in the configuration under that name any more, or has a templated name.
+
 Helper functions
 ================
 TPV exposes a ``helpers`` module in the evaluation context, which provides utility functions
@@ -372,6 +424,10 @@ that can be used in rules, rank functions, params, and other code blocks.
 |                                    | ``helpers.weighted_choice(items)["value"]`` when you need the underlying |
 |                                    | string. Primary use case is distributing jobs across multiple job        |
 |                                    | working directory roots. See the recipe in :doc:`tpv_by_example`.        |
++------------------------------------+--------------------------------------------------------------------------+
+| ``helpers.rank_by_data_affinity(`` | Ranks destinations so that a job runs at the site where its inputs were  |
+| ``app, destinations, entity,``     | produced. Used in rank functions. See `Ranking by where the data is`_.   |
+| ``job, mapper, site_tags)``        |                                                                          |
 +------------------------------------+--------------------------------------------------------------------------+
 | ``helpers.input_size(job)``        | Returns the total input dataset size in GiB for the given job.           |
 +------------------------------------+--------------------------------------------------------------------------+
