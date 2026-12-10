@@ -171,6 +171,40 @@ class TestMapperMergeMultipleConfigs(unittest.TestCase):
             ["remote"],
         )
 
+    def test_merge_local_inherited_rules_override_remote_rules(self):
+        tool = mock_galaxy.Tool("remote_tool_inherit_rules_test")
+        user = mock_galaxy.User("ford", "prefect@vortex.org")
+
+        config_first = os.path.join(os.path.dirname(__file__), "fixtures/mapping-merge-multiple-remote.yml")
+        config_second = os.path.join(os.path.dirname(__file__), "fixtures/mapping-merge-multiple-local.yml")
+        config_third = os.path.join(os.path.dirname(__file__), "fixtures/mapping-merge-multiple-extra.yml")
+
+        datasets = [mock_galaxy.DatasetAssociation("test", mock_galaxy.Dataset("test.txt", file_size=7 * 1024**3))]
+        for config_paths in ([config_first, config_second], [config_first, config_second, config_third]):
+            with self.subTest(config_files=len(config_paths)):
+                destination = self._map_to_destination(tool, user, datasets, tpv_config_paths=config_paths)
+
+                # Both the remote rule and the rule the local tool inherits match. The local config is loaded later,
+                # so its mem wins, while the remote rule's cores, which the local rule does not set, still apply.
+                self.assertEqual(destination.params["native_spec"], "--mem 12 --cores 3")
+
+    def test_merge_local_parent_override_applies_to_remote_child(self):
+        tool = mock_galaxy.Tool("remote_child_of_overridden_parent")
+        user = mock_galaxy.User("ford", "prefect@vortex.org")
+
+        config_first = os.path.join(os.path.dirname(__file__), "fixtures/mapping-merge-multiple-remote.yml")
+        config_second = os.path.join(os.path.dirname(__file__), "fixtures/mapping-merge-multiple-local.yml")
+
+        datasets = [mock_galaxy.DatasetAssociation("test", mock_galaxy.Dataset("test.txt", file_size=7 * 1024**3))]
+        destination = self._map_to_destination(tool, user, datasets, tpv_config_paths=[config_first, config_second])
+
+        # The local config overrides the parent's mem and env, which the remote child doesn't set itself
+        self.assertEqual(destination.params["native_spec"], "--mem 20 --cores 2")
+        self.assertEqual(
+            [env["value"] for env in destination.env if env["name"] == "PARENT_MARKER"],
+            ["local"],
+        )
+
     def test_merge_remote_tool_with_deep_local_inheritance_chain(self):
         tool = mock_galaxy.Tool("remote_tool_deep")
         user = mock_galaxy.User("ford", "prefect@vortex.org")
