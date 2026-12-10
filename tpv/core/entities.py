@@ -499,7 +499,9 @@ class Entity(BaseModel):
 class Rule(Entity):
     rule_counter: ClassVar[int] = 0
     id: str = Field(default_factory=lambda: Rule.set_default_id())
-    if_condition: Annotated[str | bool, TPVFieldMetadata()] = Field(alias="if")
+    # Optional so that a rule can keep the condition of the inherited rule it overrides. The loader rejects a rule
+    # that ends up with no condition.
+    if_condition: Annotated[str | bool | None, TPVFieldMetadata()] = Field(default=None, alias="if")
     execute: Annotated[str | None, TPVFieldMetadata(return_type=type(None))] = None
     fail: Annotated[str | None, TPVFieldMetadata(eval_as_f_string=True)] = None
 

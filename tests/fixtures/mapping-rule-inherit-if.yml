@@ -1,0 +1,45 @@
+global:
+  default_inherits: default
+
+tools:
+  default:
+    abstract: true
+    cores: 1
+    mem: 4
+    rules:
+      - id: large_input
+        if: input_size >= 10
+        cores: 4
+  bwa:
+    params:
+      docker_enabled: true
+    rules:
+      # overrides the default tool's rule, keeping its condition
+      - id: large_input
+        mem: 32
+  hisat2:
+    rules:
+      - id: small_input
+        if: input_size < 1
+        cores: 2
+
+destinations:
+  _pulsar_destination:
+    abstract: true
+    runner: local
+    max_accepted_cores: 8
+    max_accepted_mem: 64
+    params:
+      native_spec: "--cores {cores} --mem {mem}"
+    rules:
+      - id: pulsar_destination_docker_rule
+        if: entity.params.get('docker_enabled')
+        params:
+          docker_set_user: '1000'
+  pulsar-azure-gpu:
+    inherits: _pulsar_destination
+    rules:
+      # overrides the inherited rule, keeping its condition
+      - id: pulsar_destination_docker_rule
+        params:
+          docker_volumes: $job_directory:ro

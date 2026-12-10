@@ -2,7 +2,11 @@ import os
 import unittest
 
 from tpv.commands.test import mock_galaxy
-from tpv.core.loader import InvalidParentException, TPVConfigLoader
+from tpv.core.loader import (
+    InvalidParentException,
+    MissingRuleConditionException,
+    TPVConfigLoader,
+)
 from tpv.rules import gateway
 
 
@@ -163,6 +167,62 @@ class TestMapperInheritance(unittest.TestCase):
 
         destination = self._map_to_destination(tool, user, datasets=[], tpv_configs=tpv_configs)
         self.assertEqual(destination.id, "local")
+
+    def _map_with_rule_inherit_if(self, tool_id, input_gb, later_configs=()):
+        tool = mock_galaxy.Tool(tool_id)
+        user = mock_galaxy.User("gargravarr", "fairycake@vortex.org")
+        datasets = [
+            mock_galaxy.DatasetAssociation("test", mock_galaxy.Dataset("test.txt", file_size=int(input_gb * 1024**3)))
+        ]
+        tpv_config = os.path.join(os.path.dirname(__file__), "fixtures/mapping-rule-inherit-if.yml")
+        return self._map_to_destination(tool, user, datasets, tpv_configs=[tpv_config, *later_configs])
+
+    def test_rule_without_if_uses_condition_of_rule_inherited_from_parent(self):
+        # ref: https://github.com/galaxyproject/total-perspective-vortex/issues/159
+        destination = self._map_with_rule_inherit_if("bwa", input_gb=5)
+        self.assertEqual(destination.id, "pulsar-azure-gpu")
+        self.assertEqual(destination.params["docker_set_user"], "1000")
+        self.assertEqual(destination.params["docker_volumes"], "$job_directory:ro")
+
+        destination = self._map_with_rule_inherit_if("hisat", input_gb=5)
+        self.assertEqual(destination.id, "pulsar-azure-gpu")
+        self.assertNotIn("docker_set_user", destination.params)
+        self.assertNotIn("docker_volumes", destination.params)
+
+    def test_rule_without_if_uses_condition_of_rule_inherited_from_default(self):
+        destination = self._map_with_rule_inherit_if("bwa", input_gb=12)
+        self.assertEqual(destination.params["native_spec"], "--cores 4 --mem 32")
+
+        destination = self._map_with_rule_inherit_if("bwa", input_gb=5)
+        self.assertEqual(destination.params["native_spec"], "--cores 1 --mem 4")
+
+    def test_rule_without_if_uses_condition_of_rule_from_earlier_config_file(self):
+        later_config = {"tools": {"hisat2": {"rules": [{"id": "small_input", "mem": 2}]}}}
+
+        destination = self._map_with_rule_inherit_if("hisat2", input_gb=0.5, later_configs=[later_config])
+        self.assertEqual(destination.params["native_spec"], "--cores 2 --mem 2")
+
+        destination = self._map_with_rule_inherit_if("hisat2", input_gb=5, later_configs=[later_config])
+        self.assertEqual(destination.params["native_spec"], "--cores 1 --mem 4")
+
+    def test_rule_without_if_and_no_inherited_condition_is_rejected(self):
+        tpv_config = os.path.join(os.path.dirname(__file__), "fixtures/linter/linter-rule-without-if.yml")
+
+        with self.assertRaises(MissingRuleConditionException) as context:
+            TPVConfigLoader.from_url_or_path(tpv_config)
+        self.assertIn("small_input", str(context.exception))
+        self.assertIn("bwa", str(context.exception))
+
+    def test_rule_without_if_on_default_entity_is_rejected(self):
+        # Tools with no rule of their own use the default entity's rules as they are
+        tpv_config = {
+            "global": {"default_inherits": "default"},
+            "tools": {"default": {"abstract": True, "rules": [{"id": "large_input", "cores": 4}]}},
+        }
+
+        with self.assertRaises(MissingRuleConditionException) as context:
+            TPVConfigLoader(tpv_config)
+        self.assertIn("large_input", str(context.exception))
 
     def test_entity_inherit_none(self):
         tpv_config = os.path.join(os.path.dirname(__file__), "fixtures/mapping-rule-argument-based.yml")

@@ -299,6 +299,23 @@ class TPVShellTestCase(unittest.TestCase):
             f"T104 warnings should be suppressed by --ignore but output was: {output}",
         )
 
+    def test_lint_rule_without_if_inherits_condition(self):
+        tpv_config = os.path.join(os.path.dirname(__file__), "fixtures/mapping-rule-inherit-if.yml")
+        output = self.call_shell_command("tpv", "lint", tpv_config)
+        self.assertTrue(
+            "lint successful" in output,
+            f"Expected rules that inherit their if condition to lint successfully but output was: {output}",
+        )
+
+    def test_lint_rule_without_if_condition(self):
+        tpv_config = os.path.join(os.path.dirname(__file__), "fixtures/linter/linter-rule-without-if.yml")
+        output = self.call_shell_command("tpv", "lint", tpv_config)
+        self.assertTrue("lint failed" in output, f"Expected lint to fail but output was: {output}")
+        self.assertTrue(
+            "small_input" in output,
+            f"Expected the rule without an if condition to be named but output was: {output}",
+        )
+
     def test_warn_if_default_inherits_not_marked_abstract(self):
         tpv_config = os.path.join(
             os.path.dirname(__file__),

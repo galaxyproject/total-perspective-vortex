@@ -1,0 +1,23 @@
+global:
+  default_inherits: default
+
+tools:
+  default:
+    abstract: true
+    cores: 1
+    mem: 4
+    rules:
+      - id: large_input
+        if: input_size >= 10
+        cores: 4
+  bwa:
+    rules:
+      # no inherited rule has this id, so there is no condition to keep
+      - id: small_input
+        mem: 2
+
+destinations:
+  local:
+    runner: local
+    max_accepted_cores: 4
+    max_accepted_mem: 16
