@@ -1,0 +1,20 @@
+tools:
+  some_tool:
+    cores: 1
+    mem: 4
+    env:
+      - name: RAW_ENV
+        value: $(nproc)
+        raw: true
+    rules:
+      - id: env_raw_is_typed_as_bool
+        if: |
+          True
+        execute: |
+          is_raw: bool = env[0]["raw"] if env else False
+
+destinations:
+  local:
+    runner: local
+    max_accepted_cores: 4
+    max_accepted_mem: 16

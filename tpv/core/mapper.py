@@ -14,6 +14,7 @@ from galaxy.model import User as GalaxyUser
 from galaxy.tools import Tool as GalaxyTool
 
 from .entities import (
+    ENV_ENTRY_KEYS,
     Destination,
     Entity,
     EntityWithRules,
@@ -286,7 +287,10 @@ class EntityToDestinationMapper(object):
             tags=destination.handler_tags,
             runner=destination.runner,
             params=destination.params or {},
-            env=destination.env or [],
+            # Galaxy is given only the env keys it understands. The linter reports any others.
+            env=[
+                {key: value for key, value in entry.items() if key in ENV_ENTRY_KEYS} for entry in destination.env or []
+            ],
             resubmit=[self._to_galaxy_resubmit(r) for r in destination.resubmit.values()],
         )
 
