@@ -622,6 +622,16 @@ class TPVShellTestCase(unittest.TestCase):
             f"Expected 'bwameth_is_great' in destination\n{output}",
         )
 
+    def test_dry_run_rule_can_use_any_galaxy_tool_attribute(self):
+        # ref: https://github.com/galaxyproject/total-perspective-vortex/issues/194
+        job_config = os.path.join(os.path.dirname(__file__), "fixtures/job_conf_dry_run.yml")
+        tpv_config = os.path.join(os.path.dirname(__file__), "fixtures/mapping-dry-run-tool-attributes.yml")
+        output = self.call_shell_command("tpv", "dry-run", "--job-conf", job_config, "--tool", "bwa", tpv_config)
+        self.assertTrue(
+            "read_galaxy_tool_attribute" in output,
+            f"Expected the rule reading a Galaxy tool attribute to match\n{output}",
+        )
+
     def test_dry_run_with_a_role(self):
         job_config = os.path.join(os.path.dirname(__file__), "fixtures/job_conf_dry_run.yml")
         tpv_config = os.path.join(os.path.dirname(__file__), "fixtures/mapping-rules.yml")

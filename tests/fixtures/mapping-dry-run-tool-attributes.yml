@@ -1,0 +1,15 @@
+tools:
+  bwa:
+    cores: 1
+    mem: 4
+    rules:
+      # a property of Galaxy's Tool that is not one of the attributes TPV itself uses
+      - if: tool.requires_galaxy_python_environment in (True, False)
+        params:
+          read_galaxy_tool_attribute: true
+
+destinations:
+  local:
+    runner: local
+    max_accepted_cores: 4
+    max_accepted_mem: 16
