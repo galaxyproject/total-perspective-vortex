@@ -546,6 +546,29 @@ In this example, all jobs will execute the command ``echo "Don't Panic!"``. All 
 ``$MY_ADDITIONAL_FLAG`` set and will source the file ``/galaxy/tools/hisat2.env``, but version ``2.1.0+galaxy7`` will
 have the value ``zaphod`` set for ``$MY_ADDITIONAL_FLAG`` instead of the hisat2 default of ``arthur``.
 
+GPU request in the job environment
+----------------------------------
+
+When the final evaluated ``gpus`` value is set, TPV adds it to the job's environment as
+``GALAXY_REQUESTED_GPUS``, which Galaxy records as a job metric for usage reporting. The value is
+the request after combining tool, user, role and destination settings, clamping by ``min_gpus``
+and ``max_gpus``, and destination rules. It is passed as configured and may be fractional
+(e.g. ``0.25`` for a share of a GPU); ``0`` means no GPUs were requested. Jobs without a ``gpus``
+value get no entry. It is a request, not a device count: tools should not size their work from it.
+
+To record a different value, for example on a destination that always gives a job a whole GPU or
+node, set the variable explicitly. An explicit entry, including ``"0"``, is kept as is:
+
+.. code-block:: yaml
+   :linenos:
+
+   destinations:
+     gpu_whole_node:
+       runner: slurm
+       max_accepted_gpus: 1
+       env:
+         GALAXY_REQUESTED_GPUS: "1"
+
 Job Resubmission
 ----------------
 TPV has explict support for job resubmissions, so that advanced control over job resubmission is possible.

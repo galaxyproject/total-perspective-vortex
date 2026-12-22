@@ -1,6 +1,7 @@
 import copy
 import functools
 import logging
+import math
 import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -48,6 +49,36 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 EntityType = TypeVar("EntityType", bound=Entity)
+
+# Galaxy's job metrics record this as the job's GPU request. It is a request,
+# possibly fractional (a share of a GPU), not a device count for tools to use.
+REQUESTED_GPUS_VARIABLE = "GALAXY_REQUESTED_GPUS"
+
+
+def format_requested_gpus(gpus: Any) -> str | None:
+    """Render an evaluated gpus value for the job environment, or None if it is not a valid request."""
+    if gpus is None:
+        return None
+    try:
+        # A YAML ``gpus: true`` is a mistake, not a request for one GPU.
+        number = math.nan if isinstance(gpus, bool) else float(gpus)
+    except (TypeError, ValueError):
+        number = math.nan
+    if not math.isfinite(number) or number < 0:
+        log.warning(f"Not passing gpus={gpus!r} to Galaxy as {REQUESTED_GPUS_VARIABLE}: not a non-negative number")
+        return None
+    return str(int(number)) if number.is_integer() else repr(number)
+
+
+def with_requested_gpus(env: list[dict[str, str]], gpus: Any) -> list[dict[str, str]]:
+    """Add the final GPU request to a job's env, keeping any value an admin set explicitly."""
+    if any(entry.get("name") == REQUESTED_GPUS_VARIABLE for entry in env):
+        return env
+    value = format_requested_gpus(gpus)
+    if value is None:
+        return env
+    # First, so that later env entries (sourced files, commands) can read or override it.
+    return [{"name": REQUESTED_GPUS_VARIABLE, "value": value}, *env]
 
 
 class EntityToDestinationMapper(object):
@@ -286,7 +317,7 @@ class EntityToDestinationMapper(object):
             tags=destination.handler_tags,
             runner=destination.runner,
             params=destination.params or {},
-            env=destination.env or [],
+            env=with_requested_gpus(destination.env or [], destination.gpus),
             resubmit=[self._to_galaxy_resubmit(r) for r in destination.resubmit.values()],
         )
 
@@ -591,7 +622,7 @@ class EntityToDestinationMapper(object):
                             f"cores: {evaluated_destination.cores}, mem: {evaluated_destination.mem}, "
                             f"gpus: {evaluated_destination.gpus}\n"
                             f"params: {evaluated_destination.params}\n"
-                            f"env: {evaluated_destination.env}",
+                            f"env: {destination.env}",
                         )
                     return destination
                 except TryNextDestinationOrFail as ef:

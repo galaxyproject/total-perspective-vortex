@@ -11,3 +11,4 @@ __pycache__
 node_modules/
 site/dist/
 .astro/
+.DS_Store
